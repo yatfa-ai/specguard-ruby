@@ -151,6 +151,17 @@ RSpec.describe SpecGuard::Client::CoverageCLI do
       end
     end
 
+    # @intent: { entity: "specguard-coverage", action: "scope to a repository", behavior: "an owner/name repository id goes to the percent-encoded repository-scoped coverage route", layer: "unit" }
+    it "posts to the encoded scoped route when SPECGUARD_REPOSITORY_ID is owner/name" do
+      StubIngestEndpoint.run(body: accepted) do |server|
+        code = run_against(server, extra: { "SPECGUARD_API_KEY" => "sga_agent",
+                                            "SPECGUARD_REPOSITORY_ID" => "acme/billing" })
+
+        expect(code).to eq(0)
+        expect(server.requests.map(&:path)).to eq(["/api/v1/repositories/acme%2Fbilling/coverage"])
+      end
+    end
+
     # @intent: { entity: "specguard-coverage", action: "forward only on request", behavior: "constructing the command sends nothing; a request is made only when run is called", layer: "unit" }
     it "sends nothing until it is run" do
       StubIngestEndpoint.run(body: accepted) do |server|
@@ -312,7 +323,7 @@ RSpec.describe SpecGuard::Client::CoverageCLI do
         expect(code).to eq(2)
         expect(server.requests).to be_empty
       end
-      expect(err).to include("SPECGUARD_REPOSITORY_ID must contain only letters, digits")
+      expect(err).to include("SPECGUARD_REPOSITORY_ID must be a numeric repository id or owner/name")
     end
 
     # @intent: { entity: "specguard-coverage", action: "validate the endpoint", behavior: "a scheme-less endpoint exits 2 as a configuration error rather than a delivery failure", layer: "unit" }

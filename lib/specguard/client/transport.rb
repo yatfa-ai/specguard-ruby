@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "erb"
 require "json"
 require "net/http"
 require "uri"
@@ -136,7 +137,7 @@ module SpecGuard
       # under `resources :repositories`). It exists because an `sga_` agent key
       # covers a SET of repositories, so the credential cannot name the run's
       # repository and the request has to, as a path segment. `%s` is only ever
-      # filled with an id that passed {REPOSITORY_ID_PATTERN}. Under an `sgk_`
+      # filled with a percent-encoded id that passed {#repository_id_valid?}. Under an `sgk_`
       # key the server ignores the segment, so {PATH} stays the default.
       REPOSITORY_PATH = "/api/v1/repositories/%s/ingest"
 
@@ -147,12 +148,19 @@ module SpecGuard
       COVERAGE_PATH = "/api/v1/coverage"
       COVERAGE_REPOSITORY_PATH = "/api/v1/repositories/%s/coverage"
 
-      # What a repository id may look like before it becomes a path segment.
-      # Deliberately not "digits": the platform's ids are numeric today and the
-      # gem must not bake that in. Dots are excluded outright, which is what
-      # refuses `..` (percent-escaping would not neutralise a dot segment), and
-      # `/`, `?`, `#` can never survive as path structure.
+      # What a bare repository id may look like before it becomes a path
+      # segment. Deliberately not "digits": the platform's ids are numeric today
+      # and the gem must not bake that in. Dots are excluded outright, which is
+      # what refuses `..` (percent-escaping would not neutralise a dot segment),
+      # and `/`, `?`, `#` can never survive as path structure.
       REPOSITORY_ID_PATTERN = /\A[0-9A-Za-z_-]+\z/
+
+      # The `owner/name` form, as the server's "several repositories" 400 lists
+      # repositories: exactly one `/`, each side non-empty, letters, digits,
+      # `-`, `_` and `.`. A side of `.` or `..` is refused separately (see
+      # {#repository_id_valid?}), since `.` and `..` are dot segments. The `/`
+      # never reaches the path as structure: {#route_path} percent-encodes it.
+      REPOSITORY_FULL_NAME_PATTERN = %r{\A[0-9A-Za-z_.-]+/[0-9A-Za-z_.-]+\z}
       CONTENT_TYPE = "application/json"
       USER_AGENT = "specguard-ruby/#{SpecGuard::VERSION}"
       CONTENT_ENCODING = "gzip"
@@ -328,8 +336,9 @@ module SpecGuard
       #   a typo in `SPECGUARD_TIMEOUT` must not be able to fail a suite.
       # @param repository_id [String, Integer, nil] when present, POST to the
       #   repository-scoped route an `sga_` agent key needs. nil/blank keeps the
-      #   `sgk_` path byte-identical. An id outside {REPOSITORY_ID_PATTERN} makes
-      #   {#uri} raise `ArgumentError`.
+      #   `sgk_` path byte-identical. An id that is neither a bare id
+      #   ({REPOSITORY_ID_PATTERN}) nor `owner/name` ({REPOSITORY_FULL_NAME_PATTERN})
+      #   makes {#uri} raise `ArgumentError`.
       def initialize(endpoint:, api_key:, timeout: Configuration::DEFAULT_TIMEOUT_SECONDS, repository_id: nil)
         @endpoint = endpoint
         @api_key = api_key
@@ -529,12 +538,20 @@ module SpecGuard
       def route_path(path, repository_path)
         return path if @repository_id.nil?
 
-        unless REPOSITORY_ID_PATTERN.match?(@repository_id)
+        unless repository_id_valid?
           raise ArgumentError,
-                "SPECGUARD_REPOSITORY_ID must contain only letters, digits, '-' and '_', got #{@repository_id.inspect}"
+                "SPECGUARD_REPOSITORY_ID must be a numeric repository id or owner/name, " \
+                "using only letters, digits, \"-\", \"_\" and \".\" (got #{@repository_id.inspect})"
         end
 
-        format(repository_path, @repository_id)
+        format(repository_path, ERB::Util.url_encode(@repository_id))
+      end
+
+      def repository_id_valid?
+        return true if REPOSITORY_ID_PATTERN.match?(@repository_id)
+        return false unless REPOSITORY_FULL_NAME_PATTERN.match?(@repository_id)
+
+        @repository_id.split("/").none? { |segment| [".", ".."].include?(segment) }
       end
 
       def sanitize_timeout(value)

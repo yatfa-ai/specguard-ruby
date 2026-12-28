@@ -121,6 +121,19 @@ RSpec.describe SpecGuard::Client::IngestCLI do
       end
     end
 
+    # @intent: { entity: "specguard-ingest", action: "re-deliver a saved line", behavior: "with an owner/name SPECGUARD_REPOSITORY_ID the replayed line goes to the percent-encoded repository-scoped route", layer: "unit" }
+    it "re-delivers to the encoded scoped route for an owner/name SPECGUARD_REPOSITORY_ID" do
+      StubIngestEndpoint.run do |server|
+        code = described_class.new(stdout: stdout, stderr: stderr,
+                                   env: env.merge("SPECGUARD_ENDPOINT" => server.endpoint,
+                                                  "SPECGUARD_REPOSITORY_ID" => "acme/billing"))
+                             .run([sink(run_payload)])
+
+        expect(code).to eq(0)
+        expect(server.requests.map(&:path)).to eq(["/api/v1/repositories/acme%2Fbilling/ingest"])
+      end
+    end
+
     # Criterion 1, whole: the run refused for a rotated key, replayed after the
     # secret is fixed, reaches the platform. Every line, in order.
     # @intent: { entity: "specguard-ingest", action: "deliver a multi-run file", behavior: "every line of a file holding several runs is delivered", layer: "unit" }
