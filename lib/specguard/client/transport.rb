@@ -10,8 +10,12 @@ require_relative "../version"
 
 module SpecGuard
   module Client
-    # The one HTTP call this gem makes: `POST <endpoint>/api/v1/ingest`,
-    # carrying a whole run.
+    # The HTTP calls this gem makes: `POST <endpoint>/api/v1/ingest`, carrying a
+    # whole run, and — only from `specguard-coverage` — `POST
+    # <endpoint>/api/v1/coverage`, carrying one CI coverage report for a run
+    # already ingested ({#deliver_coverage}). Everything below about one request
+    # per process, batching and gzip is about the ingest call; the coverage call
+    # shares the request, compression and refusal machinery and nothing else.
     #
     # == Why this returns a result instead of raising
     #
@@ -135,6 +139,13 @@ module SpecGuard
       # filled with an id that passed {REPOSITORY_ID_PATTERN}. Under an `sgk_`
       # key the server ignores the segment, so {PATH} stays the default.
       REPOSITORY_PATH = "/api/v1/repositories/%s/ingest"
+
+      # The coverage endpoint (`post "coverage"`) and its repository-scoped form,
+      # which exist for exactly the reasons {PATH} and {REPOSITORY_PATH} do. A
+      # coverage report attaches to a run that was already ingested, so this is
+      # a second route on the same installation, never a replacement.
+      COVERAGE_PATH = "/api/v1/coverage"
+      COVERAGE_REPOSITORY_PATH = "/api/v1/repositories/%s/coverage"
 
       # What a repository id may look like before it becomes a path segment.
       # Deliberately not "digits": the platform's ids are numeric today and the
@@ -346,7 +357,36 @@ module SpecGuard
       #   files away from the code that decides it.
       # @return [Result] never nil, never raised through.
       def deliver(payload)
-        response = post(JSON.generate(payload))
+        perform(payload, :uri)
+      end
+
+      # Where {#deliver_coverage} would POST — the coverage route, repository-
+      # scoped under the same condition {#uri} is.
+      #
+      # @return [URI::HTTP]
+      # @raise [ArgumentError] on the same terms as {#uri}.
+      def coverage_uri
+        @coverage_uri ||= build_uri(COVERAGE_PATH, COVERAGE_REPOSITORY_PATH)
+      end
+
+      # POSTs one CI coverage report to `/api/v1/coverage` (or its repository-
+      # scoped form), through the same request, gzip and refusal machinery as
+      # {#deliver} and answering the same never-raises {Result}.
+      #
+      # @param payload [Hash] `{commit_sha:, ci_run_id:?, coverage: {...}}`,
+      #   sent as-is, as {#deliver} sends a run.
+      # @return [Result]
+      def deliver_coverage(payload)
+        perform(payload, :coverage_uri)
+      end
+
+      private
+
+      # `route` is the NAME of the URI reader, not the URI: building one raises
+      # `ArgumentError` for a missing endpoint, and that has to happen inside
+      # the rescue below so it becomes a {Result} like every other failure.
+      def perform(payload, route)
+        response = post(JSON.generate(payload), public_send(route))
         code = response.code.to_i
 
         return Result.new(outcome: :success, code: code, body: success_body(response)) if
@@ -362,8 +402,6 @@ module SpecGuard
         # rescue would let it escape and take the suite's exit code with it.
         Result.new(outcome: :failed, error: e)
       end
-
-      private
 
       # What the platform said about the run it accepted, or `nil` when the
       # body did not say anything this class can use.
@@ -417,9 +455,7 @@ module SpecGuard
         nil
       end
 
-      def post(body)
-        target = uri
-
+      def post(body, target)
         http = Net::HTTP.new(target.host, target.port)
         http.use_ssl = target.scheme == "https"
         # All three, not just the two the spec names. Compression takes a
@@ -475,11 +511,11 @@ module SpecGuard
         nil
       end
 
-      def build_uri
+      def build_uri(path = PATH, repository_path = REPOSITORY_PATH)
         base = @endpoint.to_s.strip
         raise ArgumentError, "no endpoint is configured (set SPECGUARD_ENDPOINT)" if base.empty?
 
-        parsed = URI.parse(base.sub(%r{/+\z}, "") + ingest_path)
+        parsed = URI.parse(base.sub(%r{/+\z}, "") + route_path(path, repository_path))
         # `URI::HTTPS < URI::HTTP`, so this admits both and rejects the
         # scheme-less `specguard.example.com` that `URI.parse` happily returns
         # as a `URI::Generic` with a nil host — which `Net::HTTP` would then
@@ -490,15 +526,15 @@ module SpecGuard
         parsed
       end
 
-      def ingest_path
-        return PATH if @repository_id.nil?
+      def route_path(path, repository_path)
+        return path if @repository_id.nil?
 
         unless REPOSITORY_ID_PATTERN.match?(@repository_id)
           raise ArgumentError,
                 "SPECGUARD_REPOSITORY_ID must contain only letters, digits, '-' and '_', got #{@repository_id.inspect}"
         end
 
-        format(REPOSITORY_PATH, @repository_id)
+        format(repository_path, @repository_id)
       end
 
       def sanitize_timeout(value)

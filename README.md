@@ -6,7 +6,8 @@
 
 Two independent tools, one dependency — the [OpenTestIntent](https://github.com/yatfa-ai/open-test-intent) annotation format.
 A third command, [`specguard-ingest`](#replaying-a-saved-run--specguard-ingest), belongs to the first of them: it replays a
-run a reporter saved when the endpoint could not be reached.
+run a reporter saved when the endpoint could not be reached. A fourth,
+[`specguard-coverage`](#forwarding-ci-coverage--specguard-coverage), forwards a coverage report your CI already produced.
 
 This gem was named `specguard-rspec` while RSpec was its only adapter; it was renamed when the
 Minitest reporter joined. Same environment variables, same wire contract, same tools.
@@ -1108,6 +1109,45 @@ Four things worth knowing:
   read always gets one, whatever the exit code, including an empty one.
 - **Warnings stay on stderr**, in both renderers. A run that delivered nothing is
   still loud there; stdout is the document and nothing else.
+
+### Forwarding CI coverage — `specguard-coverage`
+
+If your CI already produces line (and branch) coverage with SimpleCov, `specguard-coverage` forwards that
+`coverage.json` to SpecGuard so it is stored beside the run it measured. It is **forwarding only**: this gem
+never measures, merges or filters coverage, the formatter and the Minitest reporter never call it, and nothing
+is sent unless you run the command.
+
+```bash
+# after the suite — and after its run has been delivered (see below)
+bundle exec specguard-coverage                      # reads coverage/coverage.json
+bundle exec specguard-coverage path/to/coverage.json
+```
+
+It needs the same settings as the formatter — `SPECGUARD_ENDPOINT`, `SPECGUARD_API_KEY` (plus
+`SPECGUARD_REPOSITORY_ID` for an `sga_` agent key, which sends it to
+`<endpoint>/api/v1/repositories/<id>/coverage`) — and names the run the same way: the commit (and the CI run id,
+when your provider exports one) are read from the environment or git exactly as the formatter reads them. The file
+is SimpleCov's JSON-formatter output, `coverage/coverage.json`; `.resultset.json` is a different document and is
+refused by name.
+
+**Run it after the suite's ingest, not before.** A coverage report attaches to a run SpecGuard already holds; it
+never creates one. Sent first, it is answered `404` — "ingest the run first" — and nothing is stored. In CI that
+means: run the suite (the formatter delivers the run), then run `specguard-coverage`. If the run was saved to
+`log/test_results.jsonl` instead, replay it with `specguard-ingest` first.
+
+What it changes on the way out, and nothing else:
+
+- **File keys become repo-relative.** SimpleCov writes absolute paths; they are re-expressed relative to the
+  repository root (the same root the formatter's row paths use). A file outside it is never sent — it is counted
+  on stderr (`skipped N files outside the repository root`).
+- **`"ignored"` lines become `null`.** Lines SimpleCov excluded are not relevant lines on the platform.
+- **`branches` is forwarded only when the file has an array of them.** A file without branch data is sent without
+  the key.
+
+Exit codes are `specguard-ingest`'s: **0** the platform accepted the report (it prints the stored totals); **1** the
+platform refused the report's content (`400`, the first reasons are printed); **2** the tool could not do its job —
+bad usage, no endpoint / key / commit, an unreadable or unusable file (including a `.resultset.json`), or a delivery
+that got no verdict on the content (`401`, `404`, `429`, `5xx`, no connection).
 
 ### If you shard your suite
 

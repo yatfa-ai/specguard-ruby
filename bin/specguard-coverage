@@ -1,0 +1,39 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# specguard-coverage — forward a CI-produced SimpleCov coverage.json to
+# SpecGuard's coverage endpoint.
+#
+# Forwarding only: the gem produces no coverage and nothing is sent unless this
+# command is run. Run it after the suite's ingest has landed — a coverage
+# report attaches to a run that already exists.
+#
+# Exit codes are `specguard-ingest`'s contract:
+#
+#   0  the platform accepted the report
+#   1  the platform refused the report's content
+#   2  this tool could not do its job — misuse, an unusable file, no
+#      configuration, a delivery that got no verdict, or the tool itself broken
+#
+# SpecGuard::Client::CoverageCLI#run is written to *return* one of those three
+# and never to raise. The `require`s below are the one thing outside its reach,
+# so they get the same treatment: a gem that cannot even load is the tool being
+# broken, which is a 2, and left bare Ruby would exit 1 and report that the
+# platform refused a report it was never offered.
+
+# Allow running from a source checkout without bundler by putting the local
+# lib/ on the load path.
+source_lib = File.expand_path("../lib", __dir__)
+$LOAD_PATH.unshift(source_lib) unless $LOAD_PATH.include?(source_lib)
+
+begin
+  require "specguard/client"
+  # By its own path, deliberately: `net/http`, `uri` and `zlib` are not on the
+  # linter's load chain and this command is the reason to pay for them.
+  require "specguard/client/coverage_cli"
+rescue ScriptError, StandardError => e
+  warn "specguard-coverage: error: could not load specguard-ruby: #{e.class}: #{e.message}"
+  exit 2
+end
+
+exit SpecGuard::Client::CoverageCLI.new.run(ARGV)
