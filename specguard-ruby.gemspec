@@ -33,11 +33,12 @@ Gem::Specification.new do |spec|
     end
   end
   spec.bindir = "bin"
-  # Two commands. `specguard-lint` validates annotations; `specguard-ingest`
+  # Three commands. `specguard-lint` validates annotations; `specguard-ingest`
   # replays a saved `log/test_results.jsonl` back through the ingest endpoint,
   # which is what makes the formatter's fallback file recoverable rather than
-  # only written.
-  spec.executables = %w[specguard-lint specguard-ingest]
+  # only written; `specguard-coverage` forwards a CI-produced SimpleCov
+  # `coverage.json` to the coverage endpoint (forwarding only).
+  spec.executables = %w[specguard-lint specguard-ingest specguard-coverage]
   spec.require_paths = ["lib"]
 
   # `json` is a default gem, so without this line the parser follows whatever

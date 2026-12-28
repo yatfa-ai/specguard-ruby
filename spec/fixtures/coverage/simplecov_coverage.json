@@ -1,0 +1,20 @@
+{
+  "meta": { "simplecov_version": "0.22.0" },
+  "coverage": {
+    "__ROOT__/app/models/user.rb": {
+      "lines": [null, 1, 0, "ignored", 3, null],
+      "branches": [
+        { "type": "if", "start_line": 3, "end_line": 5, "coverage": 1 },
+        { "type": "else", "start_line": 3, "end_line": 5, "coverage": 0 }
+      ]
+    },
+    "__ROOT__/lib/util.rb": {
+      "lines": [1, 1, null]
+    },
+    "/opt/gems/other/lib/vendored.rb": {
+      "lines": [1, 0]
+    }
+  },
+  "groups": {},
+  "total": { "covered_percent": 66.0 }
+}

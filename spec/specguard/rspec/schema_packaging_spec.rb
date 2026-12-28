@@ -116,16 +116,16 @@ RSpec.describe "the vendored OpenTestIntent schema" do
       expect(@spec.files & on_disk).to match_array(on_disk)
     end
 
-    # Both of them, and pinned as a whole list rather than with `include`: an
+    # All three of them, and pinned as a whole list rather than with `include`: an
     # executable declared in `spec.executables` but absent from `spec.files` is
     # installed as a broken shim, and one added to `bin/` but never declared is
     # not installed at all. `spec.files` comes from `git ls-files`, so the
     # second shape is one `git add` away at any time — this example is what
     # caught `bin/specguard-ingest` while it was still untracked (SPGD-631).
-    # @intent: { entity: "built gem", action: "package both executables", behavior: "the built gem declares and carries exactly the specguard-lint and specguard-ingest executables", layer: "integration" }
-    it "packages both executables" do
-      expect(@spec.executables).to match_array(%w[specguard-lint specguard-ingest])
-      expect(@spec.files).to include("bin/specguard-lint", "bin/specguard-ingest")
+    # @intent: { entity: "built gem", action: "package all three executables", behavior: "the built gem declares and carries exactly the specguard-lint, specguard-ingest and specguard-coverage executables", layer: "integration" }
+    it "packages all three executables" do
+      expect(@spec.executables).to match_array(%w[specguard-lint specguard-ingest specguard-coverage])
+      expect(@spec.files).to include("bin/specguard-lint", "bin/specguard-ingest", "bin/specguard-coverage")
     end
 
     # @intent: { entity: "built gem", action: "exclude the spec tree", behavior: "no file under spec/ appears in the built gem, so fixtures can never become load-bearing at runtime", layer: "integration" }
