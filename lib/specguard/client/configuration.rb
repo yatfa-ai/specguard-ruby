@@ -387,14 +387,17 @@ module SpecGuard
       # be the answer.
       attr_accessor :api_key
       # The repository the run belongs to, sent as a path segment
-      # (`/api/v1/repositories/<id>/ingest`). Needed by an `sga_` agent key,
-      # which covers a set of repositories and so cannot name the run's
-      # repository itself; under an `sgk_` key the platform ignores it. `nil`
-      # when unset or blank, which keeps the plain `/api/v1/ingest` path.
+      # (`/api/v1/repositories/<id>/ingest`): the numeric id or `owner/name`
+      # (percent-encoded into one segment). Needed only by an `sga_` agent key
+      # that reaches several repositories, since it cannot then name the run's
+      # repository itself; a key that reaches one needs none, and under an
+      # `sgk_` key the platform ignores it. `nil` when unset or blank, which
+      # keeps the plain `/api/v1/ingest` path.
       #
       # Deliberately **not** format-checked against the key prefix or a numeric
       # shape (same reasoning as {#api_key}): the platform's 400/403/404 is the
-      # answer. {Transport} only refuses ids that are unsafe as a path segment.
+      # answer. {Transport} only refuses ids that are unsafe as a path segment
+      # (anything but a bare id or `owner/name`).
       attr_accessor :repository_id
       # Seconds, applied to opening the connection and to reading the response.
       attr_accessor :timeout

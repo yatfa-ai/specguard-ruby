@@ -948,7 +948,8 @@ RSpec.describe SpecGuard::Client::Transport do
       end
     end
 
-    ["4/../x", "42?x=1", "..", "42#f", "4 2", "a/b", "%2e%2e", "4.2"].each do |unsafe|
+    ["4/../x", "42?x=1", "..", "42#f", "4 2", "%2e%2e", "4.2",
+     "a/b/c", "/b", "a/", "a/..", "./b", "a/b?x=1", "a/b#f", "a b/c", "a%2Fb/c"].each do |unsafe|
       # @intent: { entity: "Transport", action: "build the target uri", behavior: "a repository id that is unsafe as a path segment is refused rather than concatenated raw", layer: "unit" }
       it "refuses the path-unsafe id #{unsafe.inspect} from #uri" do
         transport = described_class.new(endpoint: "https://specguard.example.com", api_key: "k",
@@ -966,6 +967,35 @@ RSpec.describe SpecGuard::Client::Transport do
           expect(result.error).to be_a(ArgumentError)
           expect(server.requests).to be_empty
         end
+      end
+    end
+
+    # @intent: { entity: "Transport", action: "build the target uri", behavior: "an owner/name repository id is sent as one percent-encoded path segment", layer: "unit" }
+    it "percent-encodes the slash of an owner/name id into a single path segment" do
+      transport = described_class.new(endpoint: "https://specguard.example.com", api_key: "k",
+                                      repository_id: "acme/billing")
+
+      expect(transport.uri.path).to eq("/api/v1/repositories/acme%2Fbilling/ingest")
+      expect(transport.coverage_uri.path).to eq("/api/v1/repositories/acme%2Fbilling/coverage")
+    end
+
+    # @intent: { entity: "Transport", action: "build the target uri", behavior: "an owner/name id may carry dots, hyphens and underscores in either part", layer: "unit" }
+    it "accepts dots, hyphens and underscores inside an owner/name id" do
+      transport = described_class.new(endpoint: "https://specguard.example.com", api_key: "k",
+                                      repository_id: "my-org/my_repo.rb")
+
+      expect(transport.uri.path).to eq("/api/v1/repositories/my-org%2Fmy_repo.rb/ingest")
+    end
+
+    # @intent: { entity: "Transport", action: "deliver the run", behavior: "an owner/name repository id reaches the wire as the encoded raw request target on ingest and coverage", layer: "unit" }
+    it "puts the encoded owner/name target on the wire for ingest and coverage" do
+      StubIngestEndpoint.run do |server|
+        transport = repo_transport_to(server, "acme/billing")
+        transport.deliver(payload)
+        transport.deliver_coverage({ "commit_sha" => "a" * 40, "coverage" => {} })
+
+        expect(server.requests.map(&:path)).to eq(["/api/v1/repositories/acme%2Fbilling/ingest",
+                                                   "/api/v1/repositories/acme%2Fbilling/coverage"])
       end
     end
 

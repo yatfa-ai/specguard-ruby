@@ -499,13 +499,18 @@ export SPECGUARD_API_KEY=…          # from your repository's settings
 export SPECGUARD_TIMEOUT=10         # optional; seconds, applied to connect and read
 ```
 
-**Using an `sga_` agent key? Also set `SPECGUARD_REPOSITORY_ID`.** An agent key
-covers a set of repositories, so the key cannot say which one a run belongs to;
-the request has to. With `SPECGUARD_REPOSITORY_ID=42` the run is POSTed to
-`<endpoint>/api/v1/repositories/42/ingest` instead of `<endpoint>/api/v1/ingest`
+**Using an `sga_` agent key?** A key that reaches one repository needs no
+`SPECGUARD_REPOSITORY_ID`. A key that reaches several cannot say which one a run
+belongs to, so the request has to: set `SPECGUARD_REPOSITORY_ID` to `owner/name`
+(as the server's error lists the repositories) or to the numeric id. With
+`SPECGUARD_REPOSITORY_ID=42` the run is POSTed to
+`<endpoint>/api/v1/repositories/42/ingest` instead of `<endpoint>/api/v1/ingest`;
+`acme/billing` goes to `<endpoint>/api/v1/repositories/acme%2Fbilling/ingest`
 (`config.repository_id` in Ruby). Under a repository `sgk_` key leave it unset —
-if you do set it, the server ignores it. The id may contain only letters, digits,
-`-` and `_`; anything else is refused before a request is made. A `404` with an
+if you do set it, the server ignores it. A numeric id may contain only letters,
+digits, `-` and `_`; `owner/name` is exactly one `/` between two non-empty parts
+that use those characters and `.` (a part of `.` or `..` is refused). Anything
+else is refused before a request is made. A `404` with an
 id configured means no repository with that id is available to the key.
 
 ```ruby
@@ -688,7 +693,7 @@ test_run_id 41f2c9b8 — the endpoint folded them onto one run
 ```
 
 It reads the same `SPECGUARD_ENDPOINT`, `SPECGUARD_API_KEY`, `SPECGUARD_REPOSITORY_ID`
-(for `sga_` agent keys — a replay queue written under one is re-delivered to the same
+(for an `sga_` key that reaches several repositories — a replay queue written under one is re-delivered to the same
 repository-scoped route) and `SPECGUARD_TIMEOUT` the formatter does, and sends each line through the same
 transport — so a run that was refused for a rotated key appears on the platform
 once the secret is fixed, with the shard folding described in
@@ -1124,7 +1129,7 @@ bundle exec specguard-coverage path/to/coverage.json
 ```
 
 It needs the same settings as the formatter — `SPECGUARD_ENDPOINT`, `SPECGUARD_API_KEY` (plus
-`SPECGUARD_REPOSITORY_ID` for an `sga_` agent key, which sends it to
+`SPECGUARD_REPOSITORY_ID` — `owner/name` or the numeric id — for an `sga_` key that reaches several repositories, which sends it to
 `<endpoint>/api/v1/repositories/<id>/coverage`) — and names the run the same way: the commit (and the CI run id,
 when your provider exports one) are read from the environment or git exactly as the formatter reads them. The file
 is SimpleCov's JSON-formatter output, `coverage/coverage.json`; `.resultset.json` is a different document and is
@@ -1314,7 +1319,7 @@ export SPECGUARD_ENDPOINT=https://specguard.internal.example.com
   `commit_sha`, `branch`, `ci_run_id` and `shard_id`; plus five that configure
   the gem itself rather than describing your suite — `SPECGUARD_ENDPOINT` (where
   to send the run), `SPECGUARD_REPOSITORY_ID` (which repository an `sga_` agent
-  key's run belongs to — sent as a path segment of the request URL, nothing else),
+  key's run belongs to, when the key reaches several — sent as a path segment of the request URL, nothing else),
   `SPECGUARD_OUTPUT_PATH` (where to write the replay queue —
   runs the endpoint refused or could not be reached for), `SPECGUARD_LOCAL_OUTPUT_PATH`
   (where to write the local development record when there is no key),

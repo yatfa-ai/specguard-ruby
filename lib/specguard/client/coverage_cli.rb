@@ -44,9 +44,10 @@ module SpecGuard
         is skipped and counted on stderr, never sent. Lines SimpleCov marked
         "ignored" are sent as null. SimpleCov's .resultset.json is not accepted.
 
-        Needs SPECGUARD_ENDPOINT and SPECGUARD_API_KEY (and SPECGUARD_REPOSITORY_ID
-        for an sga_ agent key), and the commit — from your CI provider or git, or
-        SPECGUARD_COMMIT_SHA — exactly as the formatter does.
+        Needs SPECGUARD_ENDPOINT and SPECGUARD_API_KEY, and the commit — from your CI provider or git, or
+        SPECGUARD_COMMIT_SHA — exactly as the formatter does. A key that reaches one
+        repository needs no SPECGUARD_REPOSITORY_ID; one that reaches several: set
+        it to owner/name (as the server's error lists them) or the numeric id.
 
         Exit codes: 0 accepted; 1 the platform refused the report's content;
         2 this tool could not do its job (misuse, an unusable file, no
