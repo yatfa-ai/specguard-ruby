@@ -260,6 +260,32 @@ module SpecGuard
           value.is_a?(String) || value.is_a?(Numeric) ? value.to_s : nil
         end
 
+        # The `owner/name` of the repository the endpoint stored this delivery on,
+        # as its 202 reported it — `nil` whenever that cannot be said honestly: a
+        # refusal, an exception, a 202 with an unreadable body, or one whose
+        # `repository` is absent, empty or not a String. Raw, not sanitised: the
+        # value is platform-supplied, so whoever prints it passes it through
+        # {.flatten_line} first.
+        #
+        # @return [String, nil]
+        def repository
+          value = body.is_a?(Hash) ? body["repository"] : nil
+          value.is_a?(String) && !value.strip.empty? ? value : nil
+        end
+
+        # One line, no control characters, bounded to {MAX_REASONS_LENGTH} with an
+        # ellipsis — the way every platform-supplied string is printed. A
+        # non-String is nothing to print and comes back as `""`. Shared by
+        # {IngestCLI} and {CoverageCLI} so the two cannot drift.
+        #
+        # @return [String]
+        def self.flatten_line(value)
+          return "" unless value.is_a?(String)
+
+          text = value.scrub("").gsub(/[[:space:][:cntrl:]]+/, " ").strip
+          text.length > MAX_REASONS_LENGTH ? "#{text[0, MAX_REASONS_LENGTH - 1]}…" : text
+        end
+
         # A single clause naming what went wrong, for the one stderr line a run
         # is allowed. `nil` on success, because there is nothing to say.
         #

@@ -384,7 +384,7 @@ module SpecGuard
       # to a list of strings is {IngestReporter}'s job, because that guarantee
       # is the document's rather than this struct's.
       LineResult = Struct.new(:number, :status, :detail, :code, :reasons, :test_run_id, :ci_run_id,
-                              keyword_init: true)
+                              :repository, keyword_init: true)
 
       # The envelope facts a *listing* states about one line — the same five
       # {#list_row} prints, extracted once so both renderers read one set of
@@ -690,7 +690,8 @@ module SpecGuard
         case result.outcome
         when :success
           LineResult.new(number: number, status: :accepted, detail: "HTTP #{result.code}", code: result.code,
-                         reasons: [], test_run_id: result.test_run_id, ci_run_id: ci_run_id)
+                         reasons: [], test_run_id: result.test_run_id, ci_run_id: ci_run_id,
+                         repository: result.repository)
         when :rejected
           # A non-2xx is not automatically a verdict. {CONTENT_REFUSAL_CODES}
           # names the ones the platform actually forms an opinion in; the rest
@@ -986,8 +987,10 @@ module SpecGuard
         detail.empty? ? line : "#{line} — #{detail}"
       end
 
-      # The two facts criterion 4 can be stated from: what the endpoint said the
-      # run's id is, and whether the line carried a run identity of its own.
+      # The facts criterion 4 can be stated from: what the endpoint said the
+      # run's id is, whether the line carried a run identity of its own, and —
+      # when the 202 named one — the repository the run was stored on, flattened
+      # and bounded like every other platform-supplied string.
       #
       # A line with no `ci_run_id` is reported as having none and nothing more.
       # The platform records such a run as its own row, but that happens inside
@@ -996,8 +999,11 @@ module SpecGuard
       def identity(result)
         return nil unless result.status == :accepted
 
-        ["test_run_id #{result.test_run_id || '(not reported)'}",
-         result.ci_run_id ? "ci_run_id #{result.ci_run_id}" : "no ci_run_id"].join(", ")
+        parts = ["test_run_id #{result.test_run_id || '(not reported)'}",
+                 result.ci_run_id ? "ci_run_id #{result.ci_run_id}" : "no ci_run_id"]
+        repository = Transport::Result.flatten_line(result.repository)
+        parts << "repository #{repository}" unless repository.empty?
+        parts.join(", ")
       end
 
       # States how much of the file reached the endpoint, always, and in a form

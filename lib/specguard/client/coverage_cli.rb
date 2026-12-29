@@ -201,10 +201,7 @@ module SpecGuard
       # One line, no control characters, bounded — the way every platform-supplied
       # string is printed. A non-String is nothing to print.
       def flatten_line(value)
-        return "" unless value.is_a?(String)
-
-        text = value.scrub("").gsub(/[[:space:][:cntrl:]]+/, " ").strip
-        text.length > MAX_MESSAGE_LENGTH ? "#{text[0, MAX_MESSAGE_LENGTH - 1]}…" : text
+        Transport::Result.flatten_line(value)
       end
 
       # `Result#reason` for everything but a 404. Its 404 sentence says "no

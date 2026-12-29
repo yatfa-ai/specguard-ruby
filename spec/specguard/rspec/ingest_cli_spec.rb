@@ -229,6 +229,67 @@ RSpec.describe SpecGuard::Client::IngestCLI do
     end
   end
 
+  describe "the repository the 202 names" do
+    def deliver(body, *payloads)
+      StubIngestEndpoint.run(body: body) do |server|
+        described_class.new(stdout: stdout, stderr: stderr,
+                            env: env.merge("SPECGUARD_ENDPOINT" => server.endpoint))
+                       .run([sink(*payloads)])
+      end
+    end
+
+    # @intent: { entity: "specguard-ingest", action: "name the repository", behavior: "an accepted line names the repository the 202 reported after the run identity", layer: "unit" }
+    it "names the repository the run was stored on, after the ci_run_id clause" do
+      deliver('{"repository":"acme/shop","test_run_id":"tr_7"}', run_payload(ci_run_id: "17442"))
+
+      expect(out).to include("line 1: accepted — HTTP 202, test_run_id tr_7, ci_run_id 17442, repository acme/shop\n")
+    end
+
+    # @intent: { entity: "specguard-ingest", action: "name the repository", behavior: "a line with no ci_run_id still names the repository after the no ci_run_id clause", layer: "unit" }
+    it "names the repository after the no-ci_run_id clause" do
+      deliver('{"repository":"acme/shop","test_run_id":"tr_7"}', run_payload(ci_run_id: nil))
+
+      expect(out).to include("line 1: accepted — HTTP 202, test_run_id tr_7, no ci_run_id, repository acme/shop\n")
+    end
+
+    ["", '"repository":"",', '"repository":"  ",', '"repository":42,', '"repository":null,', '"repository":["a/b"],'].each do |fragment|
+      # @intent: { entity: "specguard-ingest", action: "ignore an unusable repository", behavior: "an absent, blank or non-String repository leaves the accepted line exactly as without one", layer: "unit" }
+      it "leaves the accepted line unchanged for #{fragment.empty? ? 'an absent repository' : fragment}" do
+        deliver(%({#{fragment}"test_run_id":"tr_7"}), run_payload(ci_run_id: "17442"))
+
+        expect(out).to include("line 1: accepted — HTTP 202, test_run_id tr_7, ci_run_id 17442\n")
+        expect(out).not_to include("repository")
+      end
+    end
+
+    # @intent: { entity: "specguard-ingest", action: "name the repository", behavior: "a repository with control characters or newlines prints flattened onto one line", layer: "unit" }
+    it "flattens control characters in the repository onto one line" do
+      deliver('{"repository":"acme/\\nshop\\u0007\\t x","test_run_id":"tr_7"}', run_payload(ci_run_id: "17442"))
+
+      expect(out).to include("ci_run_id 17442, repository acme/ shop x\n")
+    end
+
+    # @intent: { entity: "specguard-ingest", action: "bound the repository", behavior: "an over-long repository is cut to the message bound with an ellipsis", layer: "unit" }
+    it "truncates an over-long repository to the message bound" do
+      limit = SpecGuard::Client::Transport::MAX_REASONS_LENGTH
+      deliver(%({"repository":"#{'a' * (limit + 50)}","test_run_id":"tr_7"}), run_payload(ci_run_id: "17442"))
+
+      expect(out).to include("ci_run_id 17442, repository #{'a' * (limit - 1)}…\n")
+    end
+
+    # @intent: { entity: "specguard-ingest", action: "name the repository", behavior: "a refused line prints no repository", layer: "unit" }
+    it "prints no repository on a refused line" do
+      StubIngestEndpoint.run(status: 400, body: '{"repository":"acme/shop","message":"spec 1: outcome is required"}') do |server|
+        described_class.new(stdout: stdout, stderr: stderr,
+                            env: env.merge("SPECGUARD_ENDPOINT" => server.endpoint))
+                       .run([sink(run_payload(ci_run_id: "17442"))])
+      end
+
+      expect(out).not_to include("acme/shop")
+      expect(out).not_to include("repository")
+    end
+  end
+
   describe "1 — the endpoint refused a line" do
     # @intent: { entity: "specguard-ingest exit contract", action: "render a refusal", behavior: "a refused line exits one and renders the endpoint own reasons", layer: "unit" }
     it "exits 1 and renders the endpoint's own reasons" do
