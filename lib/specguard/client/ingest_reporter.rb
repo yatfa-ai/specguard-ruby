@@ -245,6 +245,13 @@ module SpecGuard
       # {Transport::Result#test_run_id} and {IngestCLI}'s `#scalar` already set:
       # a non-scalar is not an id, and inventing structure the envelope does not
       # have is not this tool's business.
+      #
+      # `repository` is the `owner/name` the accepted 202 named — the repository
+      # the run was stored on, the same fact the text line states as
+      # `repository acme/shop` — and `null` everywhere that cannot be said
+      # honestly: a 202 that named none, a refusal, an undelivered line and a
+      # line that was never a run. It is scrubbed like `reasons` because it is
+      # bytes off the wire and `JSON.generate` raises on an invalid sequence.
       def self.delivered(result)
         {
           "number" => result.number,
@@ -252,6 +259,7 @@ module SpecGuard
           "code" => result.code,
           "reasons" => reasons(result.reasons),
           "test_run_id" => result.test_run_id,
+          "repository" => result.repository.is_a?(String) ? result.repository.scrub("") : nil,
           "ci_run_id" => result.ci_run_id
         }
       end

@@ -1072,11 +1072,11 @@ bundle exec specguard-ingest --json log/test_results.jsonl
                "absent": null, "selector": null },
   "lines": [
     { "number": 1, "status": "accepted", "code": 202, "reasons": [],
-      "test_run_id": "41f2c9b8", "ci_run_id": "17442" },
+      "test_run_id": "41f2c9b8", "repository": "acme/shop", "ci_run_id": "17442" },
     { "number": 2, "status": "accepted", "code": 202, "reasons": [],
-      "test_run_id": "41f2c9b8", "ci_run_id": "17442" },
+      "test_run_id": "41f2c9b8", "repository": "acme/shop", "ci_run_id": "17442" },
     { "number": 3, "status": "refused", "code": 400, "test_run_id": null,
-      "ci_run_id": "17443",
+      "repository": null, "ci_run_id": "17443",
       "reasons": [
         "specs[417] spec/models/user_spec.rb:88: duration must be a non-negative number when present",
         "specs[418] spec/models/user_spec.rb:96: duration must be a non-negative number when present"
@@ -1103,7 +1103,7 @@ bundle exec specguard-ingest --json log/test_results.jsonl
 | `lines[]` | one entry per row, in the file's order |
 | `foldings[]` | folding, **observed**: the lines that went out with one `ci_run_id` and came back with one `test_run_id`. The same statement the text report makes as a sentence |
 
-Every delivered line has the same six keys:
+Every delivered line carries `number`, `status`, `code`, `reasons`, `test_run_id`, `repository` and `ci_run_id`:
 
 | field | meaning |
 | --- | --- |
@@ -1112,6 +1112,7 @@ Every delivered line has the same six keys:
 | `code` | the HTTP status, or **`null`** where there is not one: a line that was never a run, and a delivery that got no answer at all (connection refused, DNS, TLS, a timeout) |
 | `reasons` | why the line did not land — **always** a list of strings, never null and never a bare string, so a consumer never branches on its type. SpecGuard's own per-spec errors on a refusal (all of them, in its order), the parse problem where the line was not a run, the error where nothing reached the endpoint, and `[]` where it landed or where the refusal's body said nothing readable |
 | `test_run_id` | the run the line landed on, as the endpoint reported it; `null` where that cannot be said honestly |
+| `repository` | the `owner/name` the endpoint's 202 named — the repository the run was stored on, the same one the text line prints as `repository acme/shop`; `null` where that cannot be said honestly, on the same terms as `test_run_id` (a refusal, an undelivered or unparseable line, or a 202 that named none) |
 | `ci_run_id` | the run identity the line carried, or `null` — the field to read for, because a line without one has nothing for SpecGuard to fold a redelivery onto |
 
 Every listed line has the same eight keys — `number`, `status` and `reasons`, as
