@@ -137,15 +137,28 @@ RSpec.describe SpecGuard::Client::CoverageCLI do
       expect(out).to eq("specguard-coverage: delivered coverage to acme/ shop x for run 9: 1 file, 1/2 lines covered\n")
     end
 
-    # @intent: { entity: "specguard-coverage", action: "ignore an unusable repository", behavior: "a blank or non-String repository leaves the success line exactly as without one", layer: "unit" }
-    it "prints the plain line when repository is blank or not a string" do
-      ['""', '"  "', "42", "null", '["a/b"]'].each do |value|
+    ['""', '"  "', "42", "null", '["a/b"]'].each do |value|
+      # @intent: { entity: "specguard-coverage", action: "ignore an unusable repository", behavior: "a blank or non-String repository leaves the success line exactly as without one", layer: "unit" }
+      it "prints the plain line, exit 0 and only the skip note on stderr when repository is #{value}" do
         body = %({"repository":#{value},"test_run_id":"9","files":1,"lines_relevant":2,"lines_covered":1,"branches_total":null})
+        status = nil
 
-        StubIngestEndpoint.run(body: body) { |server| run_against(server) }
+        StubIngestEndpoint.run(body: body) { |server| status = run_against(server) }
 
-        expect(out).to end_with("specguard-coverage: delivered coverage for run 9: 1 file, 1/2 lines covered\n")
+        expect(status).to eq(0)
+        expect(out).to eq("specguard-coverage: delivered coverage for run 9: 1 file, 1/2 lines covered\n")
+        expect(err).to eq("specguard-coverage: skipped 1 file outside the repository root — not sent\n")
       end
+    end
+
+    # @intent: { entity: "specguard-coverage", action: "bound the repository", behavior: "an over-long repository is cut to the message bound with an ellipsis", layer: "unit" }
+    it "truncates an over-long repository to the message bound" do
+      limit = described_class::MAX_MESSAGE_LENGTH
+      body = %({"repository":"#{"a" * (limit + 50)}","test_run_id":"9","files":1,"lines_relevant":2,"lines_covered":1,"branches_total":null})
+
+      StubIngestEndpoint.run(body: body) { |server| run_against(server) }
+
+      expect(out).to eq("specguard-coverage: delivered coverage to #{"a" * (limit - 1)}… for run 9: 1 file, 1/2 lines covered\n")
     end
 
     # @intent: { entity: "specguard-coverage", action: "count skipped files", behavior: "a file outside the path root is counted on stderr and absent from the body, and the run still exits 0", layer: "unit" }
