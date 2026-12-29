@@ -847,6 +847,24 @@ module SpecGuard
           end
         end
 
+        # SPGD-2229
+        # @intent: { entity: "Minitest Reporter", action: "survive a setup refusal", behavior: "the fall-back warning for a 400 repository_required names SPECGUARD_REPOSITORY_ID rather than a rejected payload", layer: "unit" }
+        it "names SPECGUARD_REPOSITORY_ID when the endpoint answers 400 repository_required" do
+          StubIngestEndpoint.run(status: 400, body: '{"message":"name one","reason":"repository_required"}') do |server|
+            Dir.mktmpdir do |dir|
+              env = base_env.merge("SPECGUARD_ENDPOINT" => server.endpoint,
+                                   "SPECGUARD_OUTPUT_PATH" => File.join(dir, "test_results.jsonl"))
+              output = StringIO.new
+              reporter = Reporter.new(configuration: configuration(env), output: output)
+              reporter.record(result(:passed))
+              reporter.report
+
+              expect(output.string).to include("SPECGUARD_REPOSITORY_ID")
+              expect(output.string).not_to include("rejected the payload")
+            end
+          end
+        end
+
         # SPGD-1139: the success arm names the configured path and the replay
         # command, in the same words as the RSpec formatter's line.
         # @intent: { entity: "Minitest Reporter", action: "name the replay command", behavior: "a rejected delivery saved to the replay queue prints one line naming the queue path and the specguard-ingest command that replays it", layer: "unit" }

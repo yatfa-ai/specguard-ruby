@@ -584,6 +584,68 @@ RSpec.describe SpecGuard::Client::Transport do
     end
   end
 
+  # SPGD-2229: the 400 `Api::BaseController` answers with `reason:
+  # "repository_required"` when an agent key reaches several repositories and
+  # none is named is a SETUP problem, not a verdict on the payload. The body's
+  # `reason` is what tells the two apart, so it is read — and every body that
+  # does not carry exactly that string keeps today's wording.
+  describe "the machine-readable reason on a refusal" do
+    let(:advice) { "this agent key reaches several repositories — set SPECGUARD_REPOSITORY_ID to one of them" }
+    let(:message) { "this key reaches several repositories (acme/a, acme/b); name one" }
+
+    def result_for(status:, body:)
+      StubIngestEndpoint.run(status: status, body: body) do |server|
+        transport_to(server).deliver(payload)
+      end
+    end
+
+    # @intent: { entity: "Transport", action: "read the refusal reason", behavior: "a 400 carrying reason repository_required names SPECGUARD_REPOSITORY_ID and keeps the platform's message as detail", layer: "unit" }
+    it "names SPECGUARD_REPOSITORY_ID for a 400 repository_required, keeping the platform's message" do
+      result = result_for(status: 400, body: JSON.generate("message" => message, "reason" => "repository_required"))
+
+      expect(result.refusal_reason).to eq("repository_required")
+      expect(result).to be_setup_refusal
+      expect(result.reason).to eq("HTTP 400 — #{advice} — #{message}")
+    end
+
+    # @intent: { entity: "Transport", action: "read the refusal reason", behavior: "a 400 with no reason, another reason, a non-string reason or an unreadable body keeps the payload-rejected wording", layer: "unit" }
+    it "keeps the payload-rejected wording for every other 400" do
+      bodies = {
+        "no reason" => JSON.generate("message" => "spec 1: bad"),
+        "another reason" => JSON.generate("message" => "spec 1: bad", "reason" => "something_else"),
+        "a non-string reason" => JSON.generate("message" => "spec 1: bad", "reason" => ["repository_required"]),
+        "a case-different reason" => JSON.generate("message" => "spec 1: bad", "reason" => "Repository_Required"),
+        "an HTML body" => "<html>bad gateway</html>",
+        "an empty body" => "",
+        "a JSON scalar" => "\"repository_required\""
+      }
+
+      bodies.each do |label, body|
+        result = result_for(status: 400, body: body)
+
+        expect(result).not_to be_setup_refusal, label
+        expect(result.reason).to start_with("HTTP 400 — the endpoint rejected the payload"), label
+        expect(result.reason).not_to include("SPECGUARD_REPOSITORY_ID"), label
+      end
+    end
+
+    # @intent: { entity: "Transport", action: "read the refusal reason", behavior: "the repository_required reason on a status other than 400 is not a setup refusal", layer: "unit" }
+    it "does not treat the reason as a setup refusal on any other status" do
+      result = result_for(status: 403, body: JSON.generate("message" => "no", "reason" => "repository_required"))
+
+      expect(result).not_to be_setup_refusal
+      expect(result.reason).to start_with("HTTP 403 — this API key may not write to that repository")
+    end
+
+    # @intent: { entity: "Transport", action: "read the refusal reason", behavior: "an accepted delivery carries no refusal reason", layer: "unit" }
+    it "carries no refusal reason on an acceptance" do
+      result = result_for(status: 202, body: JSON.generate("reason" => "repository_required"))
+
+      expect(result.refusal_reason).to be_nil
+      expect(result).not_to be_setup_refusal
+    end
+  end
+
   # The platform already names the offending spec by index, file and line in
   # the body it refuses with — `Api::BaseController#render_bad_request` puts
   # every validation failure in `details` and repeats the first in `message`,
