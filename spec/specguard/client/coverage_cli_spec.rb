@@ -241,6 +241,34 @@ RSpec.describe SpecGuard::Client::CoverageCLI do
     end
   end
 
+  describe "a 400 repository_required — a setup refusal" do
+    # @intent: { entity: "specguard-coverage", action: "report a setup refusal", behavior: "a 400 repository_required exits 2 and names SPECGUARD_REPOSITORY_ID on one line with no reasons list", layer: "unit" }
+    it "exits 2, names SPECGUARD_REPOSITORY_ID, and lists no reasons" do
+      body = JSON.generate("message" => "this key reaches several repositories; name one",
+                           "details" => ["acme/a", "acme/b"], "reason" => "repository_required")
+
+      StubIngestEndpoint.run(status: 400, body: body) do |server|
+        expect(run_against(server)).to eq(2)
+      end
+
+      expect(err).to include("specguard-coverage: HTTP 400 — this agent key reaches several repositories — " \
+                             "set SPECGUARD_REPOSITORY_ID to one of them")
+      expect(err).not_to include("rejected the payload")
+      expect(err.lines.grep(/HTTP 400/).length).to eq(1)
+      expect(err.lines.grep(/^\s+- /)).to be_empty
+      expect(out).to be_empty
+    end
+
+    # @intent: { entity: "specguard-coverage", action: "report a setup refusal", behavior: "a 400 with another or no reason keeps exit 1", layer: "unit" }
+    it "keeps a 400 with no reason, another reason or a non-string reason at exit 1" do
+      ['{"message":"x"}', '{"message":"x","reason":"nope"}', '{"message":"x","reason":7}', "<html>"].each do |body|
+        StubIngestEndpoint.run(status: 400, body: body) do |server|
+          expect(run_against(server)).to eq(1), body
+        end
+      end
+    end
+  end
+
   describe "2 — this tool could not do its job" do
     {
       401 => "the API key was not accepted",

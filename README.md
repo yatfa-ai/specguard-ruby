@@ -23,7 +23,8 @@ export SPECGUARD_API_KEY=sgk_…
 
 `SPECGUARD_API_KEY` takes one key of either ingest kind: an `sgk_` repository key or an `sga_` agent key
 (recognised from its prefix). An `sgu_` person key is not accepted for ingest. When the key reaches a single
-repository no repository id is needed; a key that reaches several is refused with a `400` listing their names,
+repository no repository id is needed; a key that reaches several is refused with a `400` listing their names
+(reported as a setup problem naming `SPECGUARD_REPOSITORY_ID`, exit `2`, not as a refused payload),
 and `SPECGUARD_REPOSITORY_ID` (`owner/name` or a numeric id) picks one.
 
 Run your tests with the reporter. For RSpec, name the formatter in `.rspec` and run `bundle exec rspec`; for
@@ -923,11 +924,12 @@ The exit code is the contract, and it is `specguard-lint`'s:
 | Code | Meaning |
 | --- | --- |
 | `0` | every line was accepted |
-| `1` | at least one line was **refused by the endpoint** — it read the payload and said no, with its own reasons rendered exactly as the formatter renders them |
-| `2` | the command could not do its job — no endpoint or API key, an unreadable file, an unparseable line, a bad flag, or a delivery the platform never stored |
+| `1` | at least one line was **refused by the endpoint** — it read the payload and said no, with its own reasons rendered exactly as the formatter renders them (an HTTP `400`, except one with `reason: "repository_required"`: see `2`) |
+| `2` | the command could not do its job — no endpoint or API key, an unreadable file, an unparseable line, a bad flag, or a delivery the platform never stored. That includes a `400` with `reason: "repository_required"` — an agent key that reaches several repositories with none named; the line reads `not delivered` and tells you to set `SPECGUARD_REPOSITORY_ID` (the `--json` row carries `status: "undelivered"`, `code: 400`) |
 
 `1` is reachable only by the endpoint having read a payload and said no, which
-is an **HTTP 400** and nothing else: that is the one response SpecGuard forms an
+is an **HTTP 400** and nothing else (bar the `repository_required` setup refusal
+above, which never read the payload): that is the one response SpecGuard forms an
 opinion about your run in. A `401` is answered before the request reaches the
 code that would read the payload; a `404`, `429` or `5xx` never gets that far
 either. **Nothing was stored in any of them**, so all of them are a `2` — as are
@@ -985,7 +987,8 @@ heuristic and nothing is guessed at, which is the same line the rest of this
 command draws. Everything else stays **byte for byte, in the file's order**:
 
 - **refused** lines — a `400` is refused every time it is offered, and the
-  payload still needs fixing;
+  payload still needs fixing (a `400` with `reason: "repository_required"` is the
+  exception: it is a setup refusal and reads `undelivered`);
 - **undelivered** lines — the endpoint never stored them, so they were never
   accepted;
 - **unparseable** lines — never a run, so never accepted;
@@ -1186,9 +1189,10 @@ What it changes on the way out, and nothing else:
   the key.
 
 Exit codes are `specguard-ingest`'s: **0** the platform accepted the report (it prints the stored totals); **1** the
-platform refused the report's content (`400`, the first reasons are printed); **2** the tool could not do its job —
+platform refused the report's content (`400`, the first reasons are printed — except a `400` with
+`reason: "repository_required"`, which is a `2` and tells you to set `SPECGUARD_REPOSITORY_ID`); **2** the tool could not do its job —
 bad usage, no endpoint / key / commit, an unreadable or unusable file (including a `.resultset.json`), or a delivery
-that got no verdict on the content (`401`, `404`, `429`, `5xx`, no connection).
+that got no verdict on the content (`401`, `404`, `429`, `5xx`, no connection, or a `400` `repository_required`).
 
 ### If you shard your suite
 

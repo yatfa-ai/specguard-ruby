@@ -317,13 +317,15 @@ module SpecGuard
         Exit codes:
           0  every line was accepted — or, with --list, the file was listed
           1  at least one line was refused by the endpoint — it read the payload
-             and said no (HTTP 400). Unreachable with --list, which delivers
+             and said no (HTTP 400, except reason repository_required: that is
+             a setup problem, a 2). Unreachable with --list, which delivers
              nothing and so can never carry a verdict about a run
           2  this tool could not do its job — bad flags, no endpoint or API key,
              an unreadable file, an unparseable line, a delivery that never
              reached the endpoint, or one the endpoint answered without ever
-             reading it (401, 404, 429, 5xx — nothing was stored, so none of
-             them is a verdict about your run). With --drain, a rewrite that
+             reading it (401, 404, 429, 5xx, or a 400 repository_required
+             telling you to set SPECGUARD_REPOSITORY_ID — nothing was stored,
+             so none of them is a verdict about your run). With --drain, a rewrite that
              could not complete is a 2 as well — the file is left as it was.
              With --list the only reachable 2s are a bad flag and a file that
              cannot be read: listing needs no credentials, and an unparseable
@@ -346,7 +348,10 @@ module SpecGuard
       EXIT_MISUSE = 2
 
       # The status codes that carry a verdict about the payload — which on this
-      # platform is exactly one.
+      # platform is exactly one, less the one 400 whose body says
+      # `reason: "repository_required"` ({Transport::Result#setup_refusal?}): an
+      # agent key reaching several repositories with none named, so the payload
+      # was never read.
       #
       # `Api::V1::IngestsController#create` reaches
       # `render_bad_request(payload.errors)` and nothing else. A 401 comes from
@@ -696,7 +701,10 @@ module SpecGuard
           # A non-2xx is not automatically a verdict. {CONTENT_REFUSAL_CODES}
           # names the ones the platform actually forms an opinion in; the rest
           # arrived, stored nothing, and said nothing about this run.
-          status = CONTENT_REFUSAL_CODES.include?(result.code) ? :refused : :undelivered
+          # The one 400 that is not a verdict ({Transport::Result#setup_refusal?})
+          # is `:undelivered` too: the key was never told which repository to
+          # judge the payload for.
+          status = CONTENT_REFUSAL_CODES.include?(result.code) && !result.setup_refusal? ? :refused : :undelivered
           # `result.reasons` verbatim — the whole array, not the three
           # `result.reason` flattens it to. A body that said nothing readable
           # leaves it nil, which {IngestReporter} renders as `[]`.

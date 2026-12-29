@@ -1089,6 +1089,21 @@ RSpec.describe SpecGuard::RSpecFormatter do
     # Criterion 3. Three statuses, because the *action* each implies is
     # different and a warning that only said "delivery failed" would leave the
     # reader unable to tell which of them they are looking at.
+    # SPGD-2229: the warning for a 400 `repository_required` names the setting to
+    # fix instead of calling the payload rejected.
+    context "when the endpoint answers 400 repository_required" do
+      # @intent: { entity: "RSpecFormatter delivery", action: "survive a setup refusal", behavior: "the fall-back warning names SPECGUARD_REPOSITORY_ID rather than a rejected payload", layer: "unit" }
+      it "names SPECGUARD_REPOSITORY_ID in the warning, not a rejected payload" do
+        StubIngestEndpoint.run(status: 400, body: '{"message":"name one","reason":"repository_required"}') do |server|
+          deliver_to(server)
+
+          expect(errors.string).to include("SPECGUARD_REPOSITORY_ID")
+          expect(errors.string).not_to include("rejected the payload")
+          expect(sink_lines.length).to eq(1)
+        end
+      end
+    end
+
     [400, 401, 500].each do |status|
       context "when the endpoint answers #{status}" do
         # @intent: { entity: "RSpecFormatter delivery", action: "survive a refusal", behavior: "a refused status warns on stderr naming the status", layer: "unit" }

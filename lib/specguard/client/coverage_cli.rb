@@ -23,11 +23,13 @@ module SpecGuard
     # == Exit codes — {IngestCLI}'s contract, over one delivery
     #
     #   0  the platform accepted the report (202)
-    #   1  the platform refused the report's content (400), reasons rendered
+    #   1  the platform refused the report's content (400), reasons rendered —
+    #      except a 400 with `reason: "repository_required"`, a setup refusal
+    #      (an agent key reaching several repositories, none named), which is 2
     #   2  this tool could not do its job: bad usage, no endpoint / key / commit
     #      configured, a file it could not read or that is not a coverage.json,
     #      or a delivery that never got a verdict about the content — a 401,
-    #      404, 429, 5xx or a connection that failed
+    #      404, 429, 5xx, a 400 `repository_required` or a connection that failed
     #
     # {#run} returns one of those and never raises.
     class CoverageCLI
@@ -49,7 +51,8 @@ module SpecGuard
         repository needs no SPECGUARD_REPOSITORY_ID; one that reaches several: set
         it to owner/name (as the server's error lists them) or the numeric id.
 
-        Exit codes: 0 accepted; 1 the platform refused the report's content;
+        Exit codes: 0 accepted; 1 the platform refused the report's content
+        (HTTP 400, except reason repository_required, which is a setup problem);
         2 this tool could not do its job (misuse, an unusable file, no
         configuration, or a delivery that got no verdict on the content).
       TEXT
@@ -181,7 +184,10 @@ module SpecGuard
         # The platform's 400 is the only answer that is about the report; the
         # rest — a key, a missing run, a limit, an outage, no connection — leave
         # the job undone and are not a verdict on anybody's coverage.
-        result.outcome == :rejected && result.code == 400 ? EXIT_REFUSED : EXIT_MISUSE
+        # The one 400 that is not about the report — `reason: "repository_required"`,
+        # an agent key reaching several repositories with none named — is a setup
+        # problem and exits 2 like the rest.
+        result.outcome == :rejected && result.code == 400 && !result.setup_refusal? ? EXIT_REFUSED : EXIT_MISUSE
       end
 
       def accepted_line(stored, sent)

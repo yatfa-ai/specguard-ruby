@@ -202,11 +202,18 @@ module SpecGuard
       # acceptance, and relabelling it would tell the operator something untrue
       # about a run the platform has already stored. See {#test_run_id}.
       #
+      # `refusal_reason` is the refusal body's machine-readable `reason` code (for
+      # example `"repository_required"`), a String only; nil on every other
+      # outcome and whenever the body carried none that could be read. It is what
+      # separates a 400 that is a verdict on the payload from one that is a setup
+      # refusal ({Result#setup_refusal?}).
+      #
       # `repository_scoped` is true when the request went to the repository-
       # scoped route. It only changes the 404 sentence: under that route a 404
       # means no repository with that id is available to this key, not a wrong
       # URL. Nil/false (every pre-existing `Result.new`) keeps today's wording.
-      Result = Struct.new(:outcome, :code, :error, :reasons, :body, :repository_scoped, keyword_init: true) do
+      Result = Struct.new(:outcome, :code, :error, :reasons, :body, :repository_scoped, :refusal_reason,
+                          keyword_init: true) do
         # The status codes worth spelling out, because each implies a different
         # thing for the reader to *do*. A 401 means "rotate or fix the key"; a
         # 400 means "the payload this gem built was refused", which is a bug
@@ -220,6 +227,15 @@ module SpecGuard
           413 => "the payload was too large for the endpoint",
           429 => "rate limited by the endpoint"
         }.freeze
+
+        # The `reason` code the platform puts on the 400 it answers an agent key
+        # that reaches several repositories when no repository id was given. The
+        # payload was never judged, so this is a setup problem, not a verdict.
+        REPOSITORY_REQUIRED_REASON = "repository_required"
+
+        # The advice for {REPOSITORY_REQUIRED_REASON}, in place of `ADVICE[400]`.
+        REPOSITORY_REQUIRED_ADVICE =
+          "this agent key reaches several repositories — set SPECGUARD_REPOSITORY_ID to one of them"
 
         # How many of the platform's reasons are spelled out, with an
         # `and N more` tail standing in for the rest.
@@ -242,6 +258,14 @@ module SpecGuard
         MAX_REASONS_LENGTH = 300
 
         def success? = outcome == :success
+
+        # True for the one 400 that is not a verdict on the payload: the platform
+        # answered `reason: "repository_required"` because an agent key reaching
+        # several repositories was given none. Nothing was stored and nothing was
+        # judged, so callers report it as undelivered (exit 2), not refused.
+        def setup_refusal?
+          outcome == :rejected && code == 400 && refusal_reason == REPOSITORY_REQUIRED_REASON
+        end
 
         # The id of the `TestRun` this delivery landed on, as the endpoint
         # reported it — `nil` whenever that cannot be said honestly: a refusal,
@@ -302,6 +326,7 @@ module SpecGuard
 
         def advice
           return REPOSITORY_NOT_FOUND_ADVICE if code == 404 && repository_scoped
+          return REPOSITORY_REQUIRED_ADVICE if setup_refusal?
 
           ADVICE[code]
         end
@@ -428,7 +453,7 @@ module SpecGuard
           response.is_a?(Net::HTTPSuccess)
 
         Result.new(outcome: :rejected, code: code, reasons: refusal_reasons(response),
-                   repository_scoped: !@repository_id.nil?)
+                   refusal_reason: refusal_reason(response), repository_scoped: !@repository_id.nil?)
       rescue ScriptError, StandardError => e
         # Connection refused, DNS failure, TLS failure, open/read timeout, a
         # malformed endpoint — one family, one shape. `ScriptError` is in the
@@ -486,6 +511,24 @@ module SpecGuard
 
         message = body["message"]
         [message] if message.is_a?(String)
+      rescue ScriptError, StandardError
+        nil
+      end
+
+      # The refusal body's machine-readable `reason` code, or `nil`. Same
+      # degrade-never-throw guard as {#refusal_reasons}: the body must parse as a
+      # JSON object and `reason` must be a non-empty String; an unparseable or
+      # HTML body, a scalar, a missing or non-String `reason` all answer `nil`,
+      # which leaves the old wording and exit code in force.
+      def refusal_reason(response)
+        body = JSON.parse(response.body.to_s)
+        return nil unless body.is_a?(Hash)
+
+        reason = body["reason"]
+        return nil unless reason.is_a?(String)
+
+        text = reason.scrub("").strip
+        text.empty? ? nil : text
       rescue ScriptError, StandardError
         nil
       end

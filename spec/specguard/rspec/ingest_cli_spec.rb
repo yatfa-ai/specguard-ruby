@@ -2245,6 +2245,40 @@ RSpec.describe SpecGuard::Client::IngestCLI do
 
     # Criterion 7, on the side a consumer meets first: an accepted line has
     # nothing to say and says it as `[]`.
+    # SPGD-2229. A 400 `repository_required` is the one 400 that is not a verdict
+    # on the payload: an agent key reaching several repositories was told none,
+    # so nothing was read. It is undelivered (2), and the line says what to set.
+    # @intent: { entity: "specguard-ingest", action: "report a setup refusal", behavior: "a 400 repository_required names SPECGUARD_REPOSITORY_ID, is undelivered and exits two in text and json", layer: "unit" }
+    it "reports a 400 repository_required as undelivered, naming SPECGUARD_REPOSITORY_ID, exit 2" do
+      body = '{"message":"this key reaches several repositories; name one","reason":"repository_required"}'
+      path = sink(run_payload)
+
+      expect(deliver([path], status: 400, body: body)).to eq(2)
+      expect(out).to include("line 1: not delivered — HTTP 400 — this agent key reaches several repositories — " \
+                             "set SPECGUARD_REPOSITORY_ID to one of them — this key reaches several repositories; name one")
+      expect(out).not_to include("rejected the payload")
+      expect(out).not_to include("refused")
+
+      json_out = StringIO.new
+      expect(deliver(["--json", path], status: 400, body: body, stdout: json_out)).to eq(2)
+      entry = JSON.parse(json_out.string)["lines"].first
+      expect(entry).to include("status" => "undelivered", "code" => 400)
+    end
+
+    # @intent: { entity: "specguard-ingest", action: "report a setup refusal", behavior: "a 400 without the repository_required reason stays refused and exits one", layer: "unit" }
+    it "keeps every other 400 refused, exit 1" do
+      [
+        '{"message":"spec 1: bad"}',
+        '{"message":"spec 1: bad","reason":"other_reason"}',
+        '{"message":"spec 1: bad","reason":42}',
+        "<html>bad request</html>"
+      ].each do |body|
+        out_io = StringIO.new
+        expect(deliver([sink(run_payload)], status: 400, body: body, stdout: out_io)).to eq(1), body
+        expect(out_io.string).to include("refused — HTTP 400 — the endpoint rejected the payload"), body
+      end
+    end
+
     # @intent: { entity: "specguard-ingest --json", action: "render rows", behavior: "an accepted line reports its code with an empty reasons list", layer: "unit" }
     it "reports an accepted line with its code and an empty reasons list" do
       expect(deliver(["--json", sink(run_payload)])).to eq(0)
