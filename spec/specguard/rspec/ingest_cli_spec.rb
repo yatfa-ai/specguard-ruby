@@ -2251,8 +2251,62 @@ RSpec.describe SpecGuard::Client::IngestCLI do
 
       expect(document["lines"]).to eq(
         [{ "number" => 1, "status" => "accepted", "code" => 202, "reasons" => [],
-           "test_run_id" => "tr_7", "ci_run_id" => "17442" }]
+           "test_run_id" => "tr_7", "repository" => nil, "ci_run_id" => "17442" }]
       )
+    end
+
+    # The key sits between `test_run_id` and `ci_run_id`, as the TypeScript
+    # client's document orders it, so a consumer reading both clients sees one
+    # shape.
+    # @intent: { entity: "specguard-ingest --json", action: "name the repository", behavior: "an accepted line carries the repository the 202 named between test_run_id and ci_run_id", layer: "unit" }
+    it "reports the repository the 202 named, between test_run_id and ci_run_id" do
+      expect(deliver(["--json", sink(run_payload)], body: '{"test_run_id":"tr_7","repository":"acme/shop"}')).to eq(0)
+      entry = document["lines"].first
+
+      expect(entry["repository"]).to eq("acme/shop")
+      expect(entry.keys).to eq(%w[number status code reasons test_run_id repository ci_run_id])
+    end
+
+    ['{"test_run_id":"tr_7"}', '{"test_run_id":"tr_7","repository":""}', '{"test_run_id":"tr_7","repository":42}'].each do |body|
+      # @intent: { entity: "specguard-ingest --json", action: "name the repository", behavior: "an accepted line whose 202 named no usable repository reports null", layer: "unit" }
+      it "reports a null repository on an accepted line whose 202 body is #{body}" do
+        expect(deliver(["--json", sink(run_payload)], body: body)).to eq(0)
+
+        expect(document["lines"].first).to include("status" => "accepted", "repository" => nil)
+      end
+    end
+
+    # @intent: { entity: "specguard-ingest --json", action: "name the repository", behavior: "a refused line reports a null repository even when the body names one", layer: "unit" }
+    it "reports a null repository on a refused line even when the body names one" do
+      expect(deliver(["--json", sink(run_payload)], status: 400,
+                                                    body: '{"repository":"acme/shop","message":"no"}')).to eq(1)
+      entry = document["lines"].first
+
+      expect(entry["status"]).to eq("refused")
+      expect(entry.fetch("repository")).to be_nil
+    end
+
+    # @intent: { entity: "specguard-ingest --json", action: "name the repository", behavior: "an undelivered line and an unparseable line report a null repository", layer: "unit" }
+    it "reports a null repository on an undelivered line and on an unparseable one" do
+      responses = [{ status: 500, body: '{"repository":"acme/shop"}' }]
+      expect(deliver(["--json", sink(run_payload, "{not json")], responses: responses)).to eq(2)
+
+      expect(document["lines"].map { |entry| [entry["status"], entry.fetch("repository")] })
+        .to eq([["undelivered", nil], ["unparseable", nil]])
+    end
+
+    # `Transport::Result#repository` itself cannot hand the reporter an invalid
+    # sequence today (it raises on one first), so the scrub is pinned at the
+    # renderer, with the result it would be given.
+    # @intent: { entity: "specguard-ingest --json", action: "name the repository", behavior: "the delivered-line renderer scrubs an invalid UTF-8 byte out of the repository so JSON generation cannot raise", layer: "unit" }
+    it "scrubs an invalid UTF-8 byte out of the repository at the renderer" do
+      result = Struct.new(:number, :status, :code, :reasons, :test_run_id, :repository, :ci_run_id)
+                     .new(1, :success, 202, [], "tr_7", "acme/sh\xFFop", "17442")
+
+      entry = SpecGuard::Client::IngestReporter.send(:delivered, result)
+
+      expect(entry["repository"]).to eq("acme/shop")
+      expect { JSON.generate(entry) }.not_to raise_error
     end
 
     # Criterion 7's other half. `Transport#refusal_reasons` degrades to nil for
