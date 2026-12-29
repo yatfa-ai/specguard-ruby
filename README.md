@@ -12,6 +12,36 @@ run a reporter saved when the endpoint could not be reached. A fourth,
 This gem was named `specguard-rspec` while RSpec was its only adapter; it was renamed when the
 Minitest reporter joined. Same environment variables, same wire contract, same tools.
 
+## Setup
+
+Add the gem to your Gemfile's test group (`gem "specguard-ruby", require: false`), then set two variables and one key:
+
+```bash
+export SPECGUARD_ENDPOINT=https://specguard.example.com
+export SPECGUARD_API_KEY=sgk_…
+```
+
+`SPECGUARD_API_KEY` takes one key of either ingest kind: an `sgk_` repository key or an `sga_` agent key
+(recognised from its prefix). An `sgu_` person key is not accepted for ingest. When the key reaches a single
+repository no repository id is needed; a key that reaches several is refused with a `400` listing their names,
+and `SPECGUARD_REPOSITORY_ID` (`owner/name` or a numeric id) picks one.
+
+Run your tests with the reporter. For RSpec, name the formatter in `.rspec` and run `bundle exec rspec`; for
+Minitest the gem on the load path is the whole integration, so run the suite as usual:
+
+```
+# .rspec
+--require specguard/rspec/formatter
+--format SpecGuard::RSpecFormatter
+```
+
+**Which tests are slowest?** After the run, ask `GET <endpoint>/api/v1/repository`: the answer is
+`latest_run.slowest_examples`, whose `rows` each carry `file_path`, `line_number` and `duration_seconds`.
+With no key nothing is sent and the run is written to the local development record instead.
+
+Details below: [Install](#install), [The formatter](#the-formatter--specguardrspecformatter) and
+[Shipping the run to SpecGuard](#shipping-the-run-to-specguard).
+
 ## Install
 
 ```ruby
