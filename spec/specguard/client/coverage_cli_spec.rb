@@ -110,6 +110,44 @@ RSpec.describe SpecGuard::Client::CoverageCLI do
       expect(out).to eq("specguard-coverage: delivered coverage for run 9: 1 file, 1/2 lines covered\n")
     end
 
+    # @intent: { entity: "specguard-coverage", action: "name the repository", behavior: "a 202 carrying repository and test_run_id prints delivered coverage to the repository for the run", layer: "unit" }
+    it "names the repository the report was stored on" do
+      body = '{"repository":"acme/shop","test_run_id":"9","files":2,"lines_relevant":6,"lines_covered":4,"branches_total":2,"branches_covered":1}'
+
+      StubIngestEndpoint.run(body: body) { |server| run_against(server) }
+
+      expect(out).to eq("specguard-coverage: delivered coverage to acme/shop for run 9: 2 files, 4/6 lines covered, 1/2 branches covered\n")
+    end
+
+    # @intent: { entity: "specguard-coverage", action: "name the repository", behavior: "a 202 with a repository but no test_run_id prints the repository and no run clause", layer: "unit" }
+    it "prints no run clause when the 202 names a repository but no run" do
+      body = '{"repository":"acme/shop","files":1,"lines_relevant":2,"lines_covered":1,"branches_total":null,"branches_covered":null}'
+
+      StubIngestEndpoint.run(body: body) { |server| run_against(server) }
+
+      expect(out).to eq("specguard-coverage: delivered coverage to acme/shop: 1 file, 1/2 lines covered\n")
+    end
+
+    # @intent: { entity: "specguard-coverage", action: "name the repository", behavior: "a repository value with control characters or newlines prints on one line", layer: "unit" }
+    it "flattens control characters in the repository onto one line" do
+      body = '{"repository":"acme/\\nshop\\u0007\\t x","test_run_id":"9","files":1,"lines_relevant":2,"lines_covered":1,"branches_total":null}'
+
+      StubIngestEndpoint.run(body: body) { |server| run_against(server) }
+
+      expect(out).to eq("specguard-coverage: delivered coverage to acme/ shop x for run 9: 1 file, 1/2 lines covered\n")
+    end
+
+    # @intent: { entity: "specguard-coverage", action: "ignore an unusable repository", behavior: "a blank or non-String repository leaves the success line exactly as without one", layer: "unit" }
+    it "prints the plain line when repository is blank or not a string" do
+      ['""', '"  "', "42", "null", '["a/b"]'].each do |value|
+        body = %({"repository":#{value},"test_run_id":"9","files":1,"lines_relevant":2,"lines_covered":1,"branches_total":null})
+
+        StubIngestEndpoint.run(body: body) { |server| run_against(server) }
+
+        expect(out).to end_with("specguard-coverage: delivered coverage for run 9: 1 file, 1/2 lines covered\n")
+      end
+    end
+
     # @intent: { entity: "specguard-coverage", action: "count skipped files", behavior: "a file outside the path root is counted on stderr and absent from the body, and the run still exits 0", layer: "unit" }
     it "counts the file outside the root on stderr, never shipping it, and still exits 0" do
       StubIngestEndpoint.run(body: accepted) do |server|

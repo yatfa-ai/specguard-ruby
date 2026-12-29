@@ -193,7 +193,18 @@ module SpecGuard
         parts << "#{stored['branches_covered']}/#{stored['branches_total']} branches covered" unless
           stored["branches_total"].nil?
         run = stored["test_run_id"].nil? ? "" : " for run #{stored['test_run_id']}"
-        "specguard-coverage: delivered coverage#{run}: #{parts.join(', ')}"
+        repository = flatten_line(stored["repository"])
+        to = repository.empty? ? "" : " to #{repository}"
+        "specguard-coverage: delivered coverage#{to}#{run}: #{parts.join(', ')}"
+      end
+
+      # One line, no control characters, bounded — the way every platform-supplied
+      # string is printed. A non-String is nothing to print.
+      def flatten_line(value)
+        return "" unless value.is_a?(String)
+
+        text = value.scrub("").gsub(/[[:space:][:cntrl:]]+/, " ").strip
+        text.length > MAX_MESSAGE_LENGTH ? "#{text[0, MAX_MESSAGE_LENGTH - 1]}…" : text
       end
 
       # `Result#reason` for everything but a 404. Its 404 sentence says "no
@@ -204,8 +215,7 @@ module SpecGuard
         return result.reason unless result.outcome == :rejected && result.code == 404
 
         message = Array(result.reasons).first
-        message = message.to_s.scrub("").gsub(/[[:space:][:cntrl:]]+/, " ").strip
-        message = "#{message[0, MAX_MESSAGE_LENGTH - 1]}…" if message.length > MAX_MESSAGE_LENGTH
+        message = flatten_line(message.to_s)
         if message.empty?
           message = "no ingested run matches this coverage report (or no coverage endpoint at that URL) — " \
                     "ingest the run first, then check SPECGUARD_ENDPOINT"
