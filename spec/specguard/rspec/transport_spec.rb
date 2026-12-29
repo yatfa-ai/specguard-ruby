@@ -511,6 +511,21 @@ RSpec.describe SpecGuard::Client::Transport do
         end
       end
 
+      # @intent: { entity: "Transport", action: "read a success answer", behavior: "the repository the answer names is read when it is a non-empty String and nil otherwise", layer: "unit" }
+      it "reads the repository the answer names, and nil when it is absent, blank or not a String" do
+        {
+          '{"repository":"acme/shop"}' => "acme/shop",
+          '{"test_run_id":"tr_42"}' => nil,
+          '{"repository":""}' => nil,
+          '{"repository":"  "}' => nil,
+          '{"repository":42}' => nil
+        }.each do |body, expected|
+          StubIngestEndpoint.run(status: 202, body: body) do |server|
+            expect(transport_to(server).deliver(payload).repository).to eq(expected), body
+          end
+        end
+      end
+
       # A refusal has no body to carry, and reading one off a rejection would
       # be the same relabelling in the other direction.
       # @intent: { entity: "Transport", action: "read a success answer", behavior: "a refusal answer leaves the body nil, the reasons field being what speaks there", layer: "unit" }

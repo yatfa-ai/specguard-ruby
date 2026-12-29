@@ -715,12 +715,17 @@ bundle exec specguard-ingest log/test_results.jsonl
 ```
 
 ```
-line 1: accepted — HTTP 202, test_run_id 41f2c9b8, ci_run_id 17442
-line 2: accepted — HTTP 202, test_run_id 41f2c9b8, ci_run_id 17442
+line 1: accepted — HTTP 202, test_run_id 41f2c9b8, ci_run_id 17442, repository acme/shop
+line 2: accepted — HTTP 202, test_run_id 41f2c9b8, ci_run_id 17442, repository acme/shop
 specguard-ingest: delivered 2 of 2 runs from log/test_results.jsonl
 specguard-ingest: lines 1, 2 carried ci_run_id 17442 and each came back with
 test_run_id 41f2c9b8 — the endpoint folded them onto one run
 ```
+
+An accepted line ends with `repository owner/name` — the repository the run was
+stored on, as the endpoint's `202` reported it — so a key that reaches several
+repositories shows where the run landed. A `202` that names no repository leaves
+the line as it was.
 
 It reads the same `SPECGUARD_ENDPOINT`, `SPECGUARD_API_KEY`, `SPECGUARD_REPOSITORY_ID`
 (for an `sga_` key that reaches several repositories — a replay queue written under one is re-delivered to the same
